@@ -1,0 +1,149 @@
+version: "3.9"
+
+networks:
+  bank-net:
+    driver: bridge
+
+services:
+  accounts-db:
+    image: postgres:16-alpine
+    container_name: accounts-db
+    environment:
+      POSTGRES_DB: accounts_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 123456
+    ports:
+      - "5432:5432"
+    networks:
+      - bank-net
+    volumes:
+      - accounts-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U accounts_user -d accounts_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  loans-db:
+    image: postgres:16-alpine
+    container_name: loans-db
+    environment:
+      POSTGRES_DB: loans_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 123456
+    ports:
+      - "5433:5432"
+    networks:
+      - bank-net
+    volumes:
+      - loans-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U loans_user -d loans_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  cards-db:
+    image: postgres:16-alpine
+    container_name: cards-db
+    environment:
+      POSTGRES_DB: cards_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 123456
+    ports:
+      - "5434:5432"
+    networks:
+      - bank-net
+    volumes:
+      - cards-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cards_user -d cards_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  configserver:
+    build: ./service-config
+    container_name: service-config
+    ports:
+      - "8023:8023"
+    networks:
+      - bank-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8023/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  accounts:
+    build: ./service-accounts
+    container_name: accounts-service
+    ports:
+      - "8080:8080"
+    environment:
+      SERVER_PORT: 8080
+      SPRING_CONFIG_IMPORT: optional:configserver:http://configserver:8023
+      SPRING_DATASOURCE_URL: jdbc:postgresql://accounts-db:5432/accounts_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: 123456
+      SPRING_JPA_HIBERNATE_DDL_AUTO: none
+      SPRING_JPA_DATABASE_PLATFORM: org.hibernate.dialect.PostgreSQLDialect
+    depends_on:
+      accounts-db:
+        condition: service_healthy
+      configserver:
+        condition: service_healthy
+    networks:
+      - bank-net
+    restart: on-failure
+
+  loans:
+    build: ./service-loans
+    container_name: loans-service
+    ports:
+      - "8090:8080"
+    environment:
+      SERVER_PORT: 8080
+      SPRING_CONFIG_IMPORT: optional:configserver:http://configserver:8023
+      SPRING_DATASOURCE_URL: jdbc:postgresql://loans-db:5432/loans_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: 123456
+      SPRING_JPA_HIBERNATE_DDL_AUTO: none
+      SPRING_JPA_DATABASE_PLATFORM: org.hibernate.dialect.PostgreSQLDialect
+    depends_on:
+      loans-db:
+        condition: service_healthy
+      configserver:
+        condition: service_healthy
+    networks:
+      - bank-net
+    restart: on-failure
+
+  cards:
+    build: ./service-cards
+    container_name: cards-service
+    ports:
+      - "9000:8080"
+    environment:
+      SERVER_PORT: 8080
+      SPRING_CONFIG_IMPORT: optional:configserver:http://configserver:8023
+      SPRING_DATASOURCE_URL: jdbc:postgresql://cards-db:5432/cards_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: 123456
+      SPRING_JPA_HIBERNATE_DDL_AUTO: none
+      SPRING_JPA_DATABASE_PLATFORM: org.hibernate.dialect.PostgreSQLDialect
+    depends_on:
+      cards-db:
+        condition: service_healthy
+      configserver:
+        condition: service_healthy
+    networks:
+      - bank-net
+    restart: on-failure
+
+# ─── Volumes ─────────────────────────────────────────────
+
+volumes:
+  accounts-data:
+  loans-data:
+  cards-data:
